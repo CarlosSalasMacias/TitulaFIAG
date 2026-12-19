@@ -105,6 +105,24 @@ export function construirContexto(doc: Documento, perfil: Perfil, opciones: Opci
   for (const def of perfil.secciones) buscar(def, true);
   for (const def of perfil.secciones) if (!encontradas.has(def.id)) buscar(def, false);
 
+  // El contenido de una sección llega hasta el siguiente título de sección, no hasta el
+  // siguiente título del mismo nivel: en documentos reales «Marco teórico» suele ir en
+  // negrita simple y sus subtítulos numerados (2.1, 2.1.1) con estilos de título, que la
+  // detección asigna al mismo nivel o a uno menor.
+  const todos = todosLosSinonimos();
+  const esFinDeSeccion = (x: Titulo): boolean => x.esEtiquetaCapitulo || usados.has(x)
+    || ((x.profundidad === null || x.profundidad <= 1) && coincideSinonimo(normalizar(x.limpio), todos));
+  for (const lista of encontradas.values()) {
+    for (const sec of lista) {
+      const i = est.titulos.indexOf(sec.titulo);
+      let fin = doc.parrafos.length;
+      for (let j = i + 1; j < est.titulos.length; j++) {
+        if (esFinDeSeccion(est.titulos[j])) { fin = est.titulos[j].parrafo.idx; break; }
+      }
+      sec.contenido = doc.parrafos.slice(sec.titulo.parrafo.idx + 1, fin);
+    }
+  }
+
   const principales = new Set<Titulo>();
   for (const t of candidatos) if (t.nivel <= 1 || usados.has(t)) principales.add(t);
   for (const t of est.titulos) if (t.esEtiquetaCapitulo && t.parrafo.idx >= est.finPortada) principales.add(t);
