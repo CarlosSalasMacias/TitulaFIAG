@@ -15,12 +15,14 @@ export interface EntradaRef {
   autoresNorm: string;
   anio: string | null;
   sufijo: string;
+  /** siglas declaradas entre corchetes, p. ej. "Intergovernmental Panel on Climate Change [IPCC]" */
+  alias?: string[];
 }
 
 const ANIO = String.raw`((?:19|20)\d\d)([a-z])?|s\.\s?f\.|n\.\s?d\.|en prensa`;
 const RE_PARTE = new RegExp(String.raw`^([A-ZÁÉÍÓÚÑ].*?),?\s*(?:${ANIO})(?![\p{L}\d])`, 'u');
 const RE_NARRATIVA = new RegExp(
-  String.raw`((?:[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)(?:\s+(?:(?:y|e|&|de|del|la|las|los|van|von|der)\s+)+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*|\s+et al\.?)*)\s*\((?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|en prensa)(?:[,;][^)]*)?\)`,
+  String.raw`((?:[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)?(?:\s+(?:(?:y|e|&|de|del|la|las|los|van|von|der)\s+)+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*|\s+et al\.?)*)\s*\((?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|en prensa)(?:[,;][^)]*)?\)`,
   'gu',
 );
 const RE_ANIO_SUELTO = new RegExp(String.raw`(?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|n\.\s?d\.|en prensa)`);
@@ -68,7 +70,9 @@ export function extraerCitas(texto: string): Cita[] {
     if (!am) continue;
     const anioTxt = am[1] ? am[1] + (am[2] ?? '') : /s\.\s?f\./i.test(am[0]) ? 's.f.' : 'en prensa';
     const { anio, sufijo } = partirAnio(anioTxt);
-    citas.push({ clave: primerAutor(n[1]), anio, sufijo, original: n[0] });
+    // Palabras capitalizadas al inicio de oración que no son apellidos ("Según Pérez (2020)")
+    const bloque = n[1].replace(/^(?:Seg[uú]n|En|Como|Para|Por|Con|Los|Las|El|La|Así|Además|Asimismo|Luego|Finalmente|Tambi[eé]n)\s+(?=[A-ZÁÉÍÓÚÑ])/u, '');
+    citas.push({ clave: primerAutor(bloque), anio, sufijo, original: n[0] });
   }
   return citas;
 }
@@ -85,18 +89,30 @@ export function analizarEntrada(texto: string): EntradaRef {
     const m2 = /\b((?:19|20)\d\d)([a-z])?\b/.exec(t);
     if (m2) { anio = m2[1]; sufijo = m2[2] ?? ''; antes = t.slice(0, m2.index); }
   }
-  return { texto: t, autoresNorm: normalizar(antes.replace(/\[[^\]]*\]/g, '')).replace(/[\s.,(]+$/, ''), anio, sufijo };
+  const alias = [...antes.matchAll(/\[([^\]]+)\]/g)].map((x) => normalizar(x[1]).trim()).filter(Boolean);
+  return { texto: t, autoresNorm: normalizar(antes.replace(/\[[^\]]*\]/g, '')).replace(/[\s.,(]+$/, ''), anio, sufijo, alias };
 }
 
 /** ¿La cita corresponde a la entrada? (primer autor como prefijo de los autores + mismo año) */
 export function citaCoincide(c: Cita, e: EntradaRef): boolean {
   if (!e.anio || c.anio !== e.anio) return false;
   if (c.sufijo && e.sufijo && c.sufijo !== e.sufijo) return false;
-  const a = e.autoresNorm;
-  if (a === c.clave) return true;
-  if (a.startsWith(c.clave)) {
-    const sig = a[c.clave.length];
-    return sig === undefined || !/[a-z0-9]/.test(sig);
+  // Guiones y espacios equivalen: "García Soria" ≈ "García-Soria"
+  const unir = (x: string) => x.replace(/[-‐‑]/g, ' ').replace(/\s+/g, ' ').trim();
+  const a = unir(e.autoresNorm);
+  const clave = unir(c.clave);
+  if ((e.alias ?? []).some((al) => unir(al) === clave)) return true;
+  // Candidatos: la clave completa y, si tiene varias palabras, la primera y la última
+  // (cubre "Merino Gálvez" y capturas narrativas con una palabra de más, como "Ecuador Merino").
+  const palabras = clave.split(' ');
+  const candidatos = new Set([clave, palabras[0], palabras[palabras.length - 1]]);
+  for (const k of candidatos) {
+    if (k.length < 2) continue;
+    if (a === k) return true;
+    if (a.startsWith(k)) {
+      const sig = a[k.length];
+      if (sig === undefined || !/[a-z0-9]/.test(sig)) return true;
+    }
   }
   return false;
 }

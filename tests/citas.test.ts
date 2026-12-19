@@ -5,6 +5,27 @@ import { clasificarMayusculas } from '../src/lector/texto';
 
 const claves = (t: string): string[] => extraerCitas(t).map((c) => `${c.clave}|${c.anio}${c.sufijo}`);
 
+describe('casos de un anteproyecto real', () => {
+  it('apellido compuesto en cita narrativa', () => {
+    expect(claves('Merino Gálvez (2024) elaboró el inventario y Leal Elizondo et al. (2018) propusieron')).toEqual([
+      'merino galvez|2024', 'leal elizondo|2018',
+    ]);
+  });
+  it('apellido compuesto con guion o espacio empareja igual', () => {
+    const e = analizarEntrada('García-Soria, D., & Abanto, C. (2015). Título. Revista, 24(2), 39–44.');
+    expect(citaCoincide(extraerCitas('(García Soria et al., 2015)')[0], e)).toBe(true);
+  });
+  it('sigla declarada entre corchetes en la entrada', () => {
+    const e = analizarEntrada('Intergovernmental Panel on Climate Change [IPCC]. (2019). 2019 refinement. IPCC.');
+    expect(citaCoincide(extraerCitas('(IPCC, 2019)')[0], e)).toBe(true);
+    expect(citaCoincide(extraerCitas('según el IPCC (2019)')[0], e)).toBe(true);
+  });
+  it('sigla no declarada en la entrada sigue sin emparejar', () => {
+    const e = analizarEntrada('Gobierno Autónomo Descentralizado de Portoviejo. (2021). Plan Portoviejo 2035.');
+    expect(citaCoincide(extraerCitas('(GAD Portoviejo, 2021)')[0], e)).toBe(false);
+  });
+});
+
 describe('extracción de citas APA', () => {
   it('parentética simple, dos autores, et al., múltiples y sufijos', () => {
     expect(claves('Texto (Pérez, 2020) y (López y Díaz, 2019) y (Gómez et al., 2021; Ruiz & Soto, 2018a).')).toEqual([
