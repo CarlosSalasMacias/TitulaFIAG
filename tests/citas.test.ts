@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { analizarEntrada, citaCoincide, extraerCitas } from '../src/reglas/citas';
+import { esInfinitivo } from '../src/reglas/contenido';
+import { clasificarMayusculas } from '../src/lector/texto';
+
+const claves = (t: string): string[] => extraerCitas(t).map((c) => `${c.clave}|${c.anio}${c.sufijo}`);
+
+describe('extracción de citas APA', () => {
+  it('parentética simple, dos autores, et al., múltiples y sufijos', () => {
+    expect(claves('Texto (Pérez, 2020) y (López y Díaz, 2019) y (Gómez et al., 2021; Ruiz & Soto, 2018a).')).toEqual([
+      'perez|2020', 'lopez|2019', 'gomez|2021', 'ruiz|2018a',
+    ]);
+  });
+  it('narrativa', () => {
+    expect(claves('Según Pérez (2020), y como indican López y Díaz (2019) o Gómez et al. (2021), se observa.')).toEqual([
+      'perez|2020', 'lopez|2019', 'gomez|2021',
+    ]);
+  });
+  it('s.f., en prensa, prefijos y páginas', () => {
+    expect(claves('(FAO, s.f.) (Vera, en prensa) (ver Mora, 2017, p. 5)')).toEqual(['fao|s.f.', 'vera|en prensa', 'mora|2017']);
+  });
+  it('no confunde fechas ni años sueltos con citas', () => {
+    expect(claves('Se sembró el 12 de mayo (2020) y en el año 2021 se cosechó (véase la Tabla 2).')).toEqual([]);
+  });
+  it('empareja cita y entrada por primer apellido + año normalizando tildes', () => {
+    const e = analizarEntrada('Álvarez, A. B., & Mendoza, C. (2025). Título del trabajo. Revista, 1(2), 3–4. https://doi.org/10.1/x');
+    const [c] = extraerCitas('(Alvarez y Mendoza, 2025)');
+    expect(citaCoincide(c, e)).toBe(true);
+    expect(citaCoincide(extraerCitas('(Alvarez, 2024)')[0], e)).toBe(false);
+    expect(citaCoincide(extraerCitas('(Alva, 2025)')[0], e)).toBe(false);
+  });
+});
+
+describe('objetivos y mayúsculas', () => {
+  it('verbos en infinitivo', () => {
+    for (const t of ['Evaluar el efecto', 'Determinar la dosis', 'Describir los procesos', '1. Analizar datos', 'a) Medir variables', 'Contribuir al desarrollo', 'Compararse con el testigo']) {
+      expect(esInfinitivo(t).ok, t).toBe(true);
+    }
+    for (const t of ['Determinación de la dosis', 'Evaluación del efecto', 'El análisis de', 'Estudio de caso']) {
+      expect(esInfinitivo(t).ok, t).toBe(false);
+    }
+  });
+  it('mayúsculas de títulos', () => {
+    expect(clasificarMayusculas('Marco teórico')).toBe('oracion');
+    expect(clasificarMayusculas('Efecto de la fertilización sobre Zea mays en Manabí')).toBe('oracion');
+    expect(clasificarMayusculas('MARCO TEÓRICO')).toBe('mayusculas');
+    expect(clasificarMayusculas('Efecto De La Fertilización Orgánica Sobre El Rendimiento')).toBe('titulo');
+  });
+});
