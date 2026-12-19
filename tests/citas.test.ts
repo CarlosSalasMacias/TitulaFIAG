@@ -68,3 +68,19 @@ describe('objetivos y mayúsculas', () => {
     expect(clasificarMayusculas('Efecto De La Fertilización Orgánica Sobre El Rendimiento')).toBe('titulo');
   });
 });
+
+describe('apellidos con partícula en minúscula', () => {
+  it('«de Wildt» empareja con su cita', () => {
+    const e = analizarEntrada('de Wildt, K. K., & Meijers, M. H. C. (2023). Time spent on separating waste. Journal, 1, 2.');
+    expect(citaCoincide(extraerCitas('(de Wildt & Meijers, 2023)')[0], e)).toBe(true);
+    expect(citaCoincide(extraerCitas('De Wildt y Meijers (2023) demostraron')[0], e)).toBe(true);
+  });
+});
+
+describe('títulos de sección con variantes reales', () => {
+  it('ignora una aclaración entre paréntesis y acepta «Marco metodológico»', async () => {
+    const { coincideSinonimo } = await import('../src/lector/segmentar');
+    expect(coincideSinonimo('referencias (apa 7)', ['referencias'])).toBe(true);
+    expect(coincideSinonimo('marco metodologico', ['metodologia', 'marco metodologico'])).toBe(true);
+  });
+});

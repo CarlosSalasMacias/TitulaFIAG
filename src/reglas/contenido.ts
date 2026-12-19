@@ -48,7 +48,7 @@ export function reglasContenido(ctx: Contexto): Verificacion[] {
     const titulo = 'Objetivos redactados con verbo en infinitivo';
     if (!sec) res.push(verificacion('contenido.objetivos', CAT, titulo, norma, [], { noEvaluable: true, detalle: 'No se encontró la sección de objetivos.' }));
     else {
-      const o = extraerObjetivos(sec.contenido);
+      const o = extraerObjetivos([sec.titulo.parrafo, ...sec.contenido]); // el título puede ser «Objetivo general»
       const hs: Hallazgo[] = [];
       const enArticulo = pf.modalidad === 'articulo' && sec.def.id === 'introduccion';
       const items = [...o.general.map((x) => ({ ...x, tipo: 'general' })), ...o.especificos.map((x) => ({ ...x, tipo: 'específico' }))];

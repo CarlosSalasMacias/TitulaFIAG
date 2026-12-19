@@ -35,7 +35,8 @@ export function esTOC(p: Parrafo): boolean {
 
 /** ¿El texto (ya normalizado) coincide con alguno de los sinónimos (normalizados)? */
 export function coincideSinonimo(textoNorm: string, sinonimosNorm: string[]): boolean {
-  const t = textoNorm.replace(/[.:]+$/, '').trim();
+  // Se ignora una aclaración final entre paréntesis: «Referencias (APA 7)»
+  const t = textoNorm.replace(/[.:]+$/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[.:]+$/, '').trim();
   if (!t) return false;
   for (const s of sinonimosNorm) {
     if (t === s) return true;

@@ -73,7 +73,7 @@ export function reglasReferencias(ctx: Contexto): Verificacion[] {
       verificacion(id, CAT, titulo, norma, malos.length ? [hallazgo(id, sev, `${malos.length} de ${n} referencias ${msg}`, norma, como,
         { ubicacion: ubicacion(ctx, malos[0].p), ejemplos: malos.slice(1, MAX_EJEMPLOS).map((x) => ubicacion(ctx, x.p)) })] : []);
     res.push(apa('refs.apa_autor', 'APA: la referencia inicia con el autor', 'importante',
-      entradas.filter((x) => !/^[A-ZÁÉÍÓÚÑ"“]/.test(x.e.texto) || x.e.autoresNorm.length < 2 || /^\d/.test(x.e.texto)),
+      entradas.filter((x) => !/^(?:(?:de|del|de la|van|van der|von|da|di|du|le|la|dos|das)\s+)?[A-ZÁÉÍÓÚÑ"“]/.test(x.e.texto) || x.e.autoresNorm.length < 2 || /^\d/.test(x.e.texto)),
       'no inician con el apellido del autor (o institución).', 'Inicie cada referencia con Apellido, Inicial. del primer autor (APA 7.ª edición).'));
     res.push(apa('refs.apa_anio', 'APA: año entre paréntesis después de los autores', 'importante',
       entradas.filter((x) => !/(^|[.)\s])\((?:\d{4}[a-z]?|s\.\s?f\.|en prensa)\)/i.test(x.e.texto) || x.e.autoresNorm.length < 2),

@@ -20,7 +20,7 @@ export interface EntradaRef {
 }
 
 const ANIO = String.raw`((?:19|20)\d\d)([a-z])?|s\.\s?f\.|n\.\s?d\.|en prensa`;
-const RE_PARTE = new RegExp(String.raw`^([A-ZÁÉÍÓÚÑ].*?),?\s*(?:${ANIO})(?![\p{L}\d])`, 'u');
+const RE_PARTE = new RegExp(String.raw`^((?:(?:de|del|van|von|da|di|du|le|la)\s+)?[A-ZÁÉÍÓÚÑ].*?),?\s*(?:${ANIO})(?![\p{L}\d])`, 'u');
 const RE_NARRATIVA = new RegExp(
   String.raw`((?:[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)?(?:\s+(?:(?:y|e|&|de|del|la|las|los|van|von|der)\s+)+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*|\s+et al\.?)*)\s*\((?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|en prensa)(?:[,;][^)]*)?\)`,
   'gu',
