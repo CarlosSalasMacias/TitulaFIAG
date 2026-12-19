@@ -11,9 +11,10 @@ permissions:
   pages: write
   id-token: write
 
+# Un grupo por rama: las pruebas de un PR no cancelan el despliegue de main
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   construir:
