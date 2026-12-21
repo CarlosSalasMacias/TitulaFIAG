@@ -7,6 +7,8 @@ export interface Cita {
   anio: string;
   sufijo: string;
   original: string;
+  /** sigla del autor corporativo en la cita: «[FAO]» o una cita que empieza por sigla («FAO, 2006») */
+  sigla?: string;
 }
 
 export interface EntradaRef {
@@ -35,6 +37,20 @@ export function primerAutor(bloque: string): string {
   return normalizar(b.replace(/[.\s]+$/, ''));
 }
 
+/** Sigla declarada entre corchetes o, si el autor empieza por una palabra en mayúsculas, esa palabra. */
+function siglaDe(bloque: string): string | undefined {
+  const c = /\[([^\]]+)\]/.exec(bloque);
+  if (c) return normalizar(c[1]).trim();
+  const w = /^([A-ZÁÉÍÓÚÑ]{2,10})(?![\p{L}])/u.exec(bloque.trim());
+  return w ? normalizar(w[1]) : undefined;
+}
+
+/** Iniciales de las palabras con mayúscula de un autor corporativo: «Food and Agriculture Organization…» → «faoun». */
+function iniciales(autores: string): string {
+  return [...autores.matchAll(/(?:^|\s)([A-ZÁÉÍÓÚÑ])[\p{L}]+/gu)].map((x) => x[1]).join('').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 function partirAnio(a: string): { anio: string; sufijo: string } {
   const m = /^((?:19|20)\d\d)([a-z])?$/.exec(a);
   if (m) return { anio: m[1], sufijo: m[2] ?? '' };
@@ -58,7 +74,7 @@ export function extraerCitas(texto: string): Cita[] {
       const { anio, sufijo } = partirAnio(anioTxt);
       const clave = primerAutor(m[1]);
       if (clave.length < 2) continue;
-      citas.push({ clave, anio, sufijo, original: parte });
+      citas.push({ clave, anio, sufijo, original: parte, sigla: siglaDe(m[1]) });
     }
   }
   // Citas narrativas: Autor (2020)
@@ -72,7 +88,7 @@ export function extraerCitas(texto: string): Cita[] {
     const { anio, sufijo } = partirAnio(anioTxt);
     // Palabras capitalizadas al inicio de oración que no son apellidos ("Según Pérez (2020)")
     const bloque = n[1].replace(/^(?:Seg[uú]n|En|Como|Para|Por|Con|Los|Las|El|La|Así|Además|Asimismo|Luego|Finalmente|Tambi[eé]n)\s+(?=[A-ZÁÉÍÓÚÑ])/u, '');
-    citas.push({ clave: primerAutor(bloque), anio, sufijo, original: n[0] });
+    citas.push({ clave: primerAutor(bloque), anio, sufijo, original: n[0], sigla: siglaDe(bloque) });
   }
   return citas;
 }
@@ -90,7 +106,13 @@ export function analizarEntrada(texto: string): EntradaRef {
     if (m2) { anio = m2[1]; sufijo = m2[2] ?? ''; antes = t.slice(0, m2.index); }
   }
   const alias = [...antes.matchAll(/\[([^\]]+)\]/g)].map((x) => normalizar(x[1]).trim()).filter(Boolean);
-  return { texto: t, autoresNorm: normalizar(antes.replace(/\[[^\]]*\]/g, '')).replace(/[\s.,(]+$/, ''), anio, sufijo, alias };
+  // Autor corporativo (sin iniciales de nombre de pila tras la coma): sus iniciales sirven de sigla
+  const autorTxt = antes.replace(/\[[^\]]*\]/g, '').trim();
+  if (!/,\s*[A-ZÁÉÍÓÚÑ]\./.test(autorTxt)) {
+    const ini = iniciales(autorTxt.split(/[.(]/)[0]);
+    if (ini.length >= 3) alias.push(`ini:${ini}`);
+  }
+  return { texto: t, autoresNorm: normalizar(autorTxt).replace(/[\s.,(]+$/, ''), anio, sufijo, alias };
 }
 
 /** ¿La cita corresponde a la entrada? (primer autor como prefijo de los autores + mismo año) */
@@ -101,7 +123,14 @@ export function citaCoincide(c: Cita, e: EntradaRef): boolean {
   const unir = (x: string) => x.replace(/[-‐‑]/g, ' ').replace(/\s+/g, ' ').trim();
   const a = unir(e.autoresNorm);
   const clave = unir(c.clave);
-  if ((e.alias ?? []).some((al) => unir(al) === clave)) return true;
+  const alias = e.alias ?? [];
+  if (alias.some((al) => unir(al) === clave)) return true;
+  if (c.sigla) {
+    const sg = unir(c.sigla);
+    if (alias.some((al) => unir(al) === sg)) return true;
+    // Sigla de la cita = comienzo de las iniciales del autor corporativo: FAO ↔ Food and Agriculture Organization…
+    if (sg.length >= 2 && alias.some((al) => al.startsWith('ini:') && al.slice(4).startsWith(sg.replace(/\s/g, '')))) return true;
+  }
   // Candidatos: la clave completa y, si tiene varias palabras, la primera y la última
   // (cubre "Merino Gálvez" y capturas narrativas con una palabra de más, como "Ecuador Merino").
   const palabras = clave.split(' ');

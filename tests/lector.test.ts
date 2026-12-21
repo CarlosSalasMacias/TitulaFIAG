@@ -50,3 +50,30 @@ describe('lector de .docx', () => {
     await expect(leerDocx(new Uint8Array([1, 2, 3]))).rejects.toThrow();
   });
 });
+
+describe('título de índice con estilo «TOC Heading»', () => {
+  it('reconoce «Índice de figuras» como título de sección', async () => {
+    const { Document, Packer, Paragraph, TextRun } = await import('docx');
+    const { leerDocx } = await import('../src/lector/docx');
+    const d = new Document({
+      styles: { paragraphStyles: [
+        { id: 'TOCHeading', name: 'TOC Heading', run: { color: '2F5496', size: 22 } },
+        { id: 'Title', name: 'Title', run: { size: 28 } },
+      ] },
+      sections: [{ children: [
+        new Paragraph({ children: [new TextRun('Portada')] }),
+        new Paragraph({ style: 'TOCHeading', children: [new TextRun('Índice de figuras')] }),
+        new Paragraph({ children: [new TextRun('Figura 1. pH del suelo\t34')] }),
+        new Paragraph({ style: 'Title', children: [new TextRun('Índice de tablas')] }),
+        new Paragraph({ style: 'Title', children: [new TextRun('Un título de portada cualquiera')] }),
+      ] }],
+    });
+    const doc = await leerDocx(await Packer.toBuffer(d), 't.docx');
+    const est = segmentar(doc, todosLosSinonimos());
+    const titulos = est.titulos.map((t) => t.limpio);
+    expect(titulos).toContain('Índice de figuras');
+    expect(titulos).toContain('Índice de tablas');
+    expect(titulos).not.toContain('Un título de portada cualquiera');
+    expect(titulos).not.toContain('Figura 1. pH del suelo 34');
+  });
+});
