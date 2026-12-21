@@ -64,5 +64,7 @@ export function clasificarMayusculas(texto: string, forzarMayusculas = false): C
   });
   if (pal.length < 2) return 'oracion';
   const cap = pal.filter((w) => /^[\p{Lu}]/u.test(w.replace(/^[^\p{L}]+/u, '')) && !/^[\p{Lu}]{2,}$/u.test(w.replace(/[^\p{L}]/gu, ''))).length;
-  return cap / pal.length >= 0.6 && cap >= 2 ? 'titulo' : 'oracion';
+  // En formato «Título» también la última palabra de contenido lleva mayúscula: «Regulación de la Unión Europea para cacao» no lo es
+  const ultima = pal[pal.length - 1].replace(/^[^\p{L}]+/u, '');
+  return cap / pal.length >= 0.6 && cap >= 2 && /^[\p{Lu}]/u.test(ultima) ? 'titulo' : 'oracion';
 }

@@ -115,16 +115,21 @@ export function construirContexto(doc: Documento, perfil: Perfil, opciones: Opci
   for (const lista of encontradas.values()) {
     for (const sec of lista) {
       const i = est.titulos.indexOf(sec.titulo);
+      const propios = sinonimosNorm(sec.def.id);
       let fin = doc.parrafos.length;
       for (let j = i + 1; j < est.titulos.length; j++) {
-        if (esFinDeSeccion(est.titulos[j])) { fin = est.titulos[j].parrafo.idx; break; }
+        const x = est.titulos[j];
+        // «Objetivo general» dentro de «Objetivos» es parte de la misma sección
+        if (!usados.has(x) && coincideSinonimo(normalizar(x.limpio), propios)) continue;
+        if (esFinDeSeccion(x)) { fin = x.parrafo.idx; break; }
       }
       sec.contenido = doc.parrafos.slice(sec.titulo.parrafo.idx + 1, fin);
     }
   }
 
   const principales = new Set<Titulo>();
-  for (const t of candidatos) if (t.nivel <= 1 || usados.has(t)) principales.add(t);
+  // Un párrafo solo en negrita y centrado («Tutor», el rol bajo una firma) no es título principal salvo que sea una sección conocida
+  for (const t of candidatos) if ((t.nivel <= 1 && t.origen !== 'negrita') || usados.has(t)) principales.add(t);
   for (const t of est.titulos) if (t.esEtiquetaCapitulo && t.parrafo.idx >= est.finPortada) principales.add(t);
 
   // Referencias

@@ -57,6 +57,8 @@ export interface Parrafo {
   numerado: { numId: number; nivel: number; formato: string | null; texto: string | null } | null;
   saltoPaginaAntes: boolean;
   contieneSaltoPagina: boolean;
+  /** Word, al guardar, dejó registrado que el párrafo empieza en una página nueva (w:lastRenderedPageBreak antes del texto) */
+  paginaRenderizadaAlInicio?: boolean;
   tieneImagen: boolean;
   campos: string[];
   enTabla: boolean;

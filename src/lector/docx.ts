@@ -76,6 +76,7 @@ export function construirParrafo(p: Element, ctx: Contexto, idx: number, posElem
   let texto = '';
   let tieneImagen = false;
   let contieneSaltoPagina = false;
+  let paginaRenderizadaAlInicio = false;
   const ctxLocal: Contexto = { ...ctx, campos };
   // (fldSimple ya registró en ctx.campos del párrafo)
   void ctxLocal;
@@ -94,6 +95,7 @@ export function construirParrafo(p: Element, ctx: Contexto, idx: number, posElem
         case 'ptab': t += '\t'; if (atrib(c, 'alignment') === 'right') campos.push('PTAB_RIGHT'); break;
         case 'br': if (atrib(c, 'type') === 'page') contieneSaltoPagina = true; else t += '\n'; break;
         case 'cr': t += '\n'; break;
+        case 'lastRenderedPageBreak': if (!texto && !t) paginaRenderizadaAlInicio = true; break;
         case 'noBreakHyphen': t += '-'; break;
         case 'drawing': case 'pict': case 'object': tieneImagen = true; break;
         case 'AlternateContent': if (descendientes(c, 'drawing').length || descendientes(c, 'pict').length) tieneImagen = true; break;
@@ -141,6 +143,7 @@ export function construirParrafo(p: Element, ctx: Contexto, idx: number, posElem
     numerado,
     saltoPaginaAntes: pp.pageBreakBefore === true,
     contieneSaltoPagina,
+    paginaRenderizadaAlInicio,
     tieneImagen,
     campos,
     enTabla,

@@ -34,7 +34,9 @@ export function esTOC(p: Parrafo): boolean {
   const e = normalizar(p.estiloNombre ?? '');
   if (esEstiloEncabezadoTDC(e)) return false; // el título del índice no es una entrada del índice
   if (/^(toc|tdc|contenido\b|indice\b|table of (figures|contents)|tabla de ilustraciones)/.test(e) || /^(toc|tdc)\s*\d/.test(e)) return true;
-  if (p.campos.some((c) => c === 'PAGEREF' || c === 'TOC')) return true;
+  if (p.campos.includes('PAGEREF')) return true;
+  // El campo TOC suele empezar en el mismo párrafo que el título del índice («Índice de figuras», con estilo Título 1)
+  if (p.campos.includes('TOC') && !/^(heading|titulo|encabezado)\s*\d$/.test(e)) return true;
   if (/\.{4,}\s*\d+\s*$/.test(p.texto) || /\t\s*[\divxlc]+\s*$/i.test(p.texto)) return true;
   return false;
 }
@@ -81,6 +83,7 @@ function detectarTitulo(p: Parrafo, sinonimosConocidos: string[] = []): Titulo |
   const texto = p.texto.replace(/\s+/g, ' ').trim();
   if (!texto || texto.length > 160) return null;
   if (esTOC(p) || RE_CAPTION.test(texto)) return null;
+  if (/\s=\s|[=×÷]/.test(texto) && !/^(heading|titulo|encabezado)\s*\d$/.test(normalizar(p.estiloNombre ?? ''))) return null; // ecuaciones
   const est = normalizar(p.estiloNombre ?? '');
   const { limpio, profundidad, etiqueta } = limpiarTitulo(texto);
   // Un párrafo corto cuyo texto es el nombre de una sección conocida («Índice de figuras») se
