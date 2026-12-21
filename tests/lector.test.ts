@@ -16,7 +16,7 @@ describe('lector de .docx', () => {
 
   it('lee página A4, márgenes y secciones', async () => {
     const doc = await abrir('informe_final_ok.docx');
-    expect(doc.secciones).toHaveLength(2);
+    expect(doc.secciones).toHaveLength(3); // preliminares, cuerpo y anexos (sin número de página)
     const s = doc.secciones[1];
     expect(s.anchoCm).toBeCloseTo(21.0, 1);
     expect(s.altoCm).toBeCloseTo(29.7, 1);

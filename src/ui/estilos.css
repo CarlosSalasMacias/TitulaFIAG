@@ -73,3 +73,5 @@ button:focus-visible, select:focus-visible { outline: 3px solid #7fc79a; outline
   .hallazgo, .verif { break-inside: avoid; }
   .bloque h3 { break-after: avoid; }
 }
+.campo-ant { display: flex; flex-direction: column; gap: .3rem; margin: .8rem 0; }
+.campo-ant[hidden] { display: none; }

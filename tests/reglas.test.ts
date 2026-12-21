@@ -33,6 +33,7 @@ describe('variantes con un error conocido: cada una dispara exactamente su regla
     ['informe_conclusiones_sin_pagina_nueva.docx', ['formato.pagina_nueva']],
     ['informe_resumen_largo.docx', ['contenido.resumen_palabras']],
     ['informe_tabla_sin_titulo.docx', ['formato.tablas_titulo']],
+    ['informe_anexos_numerados.docx', ['formato.anexos_paginacion']],
     ['informe_articulo_sin_constancia.docx', ['estructura.constancia_aceptacion']],
   ];
   for (const [archivo, esperados] of casos) {

@@ -1,6 +1,7 @@
 import { contarPalabras, normalizar, primerasPalabras } from '../lector/texto';
 import type { Parrafo } from '../lector/tipos';
-import { principal, ubicacion, type Contexto } from './contexto';
+import { obtenerPerfil } from '../perfiles';
+import { construirContexto, principal, ubicacion, type Contexto } from './contexto';
 import type { Hallazgo, Verificacion } from './tipos';
 import { hallazgo, verificacion } from './util';
 
@@ -25,8 +26,10 @@ export function extraerObjetivos(ps: Parrafo[]): Objetivos {
     if (p.enTabla) continue;
     const t = p.texto.replace(/\s+/g, ' ').trim();
     if (!t) continue;
-    const mg = /^objetivo\s+general\s*[:.\-–—]*\s*(.*)$/i.exec(t);
-    const me = /^objetivos?\s+espec[ií]ficos?\s*[:.\-–—]*\s*(.*)$/i.exec(t);
+    // Los rótulos pueden estar numerados: «2.1. Objetivo general»
+    const r = t.replace(/^(?:\d+(?:\.\s?\d+)*\.?|[a-z]\))\s+(?=objetivos?\b)/i, '');
+    const mg = /^objetivo\s+general\s*[:.\-–—]*\s*(.*)$/i.exec(r);
+    const me = /^objetivos?\s+espec[ií]ficos?\s*[:.\-–—]*\s*(.*)$/i.exec(r);
     if (mg) { modo = 'general'; if (mg[1]) { o.general.push({ texto: mg[1], p }); modo = 'ninguno'; } continue; }
     if (me) { modo = 'especificos'; if (me[1]) o.especificos.push({ texto: me[1], p }); continue; }
     if (modo === 'general') { o.general.push({ texto: t, p }); modo = 'ninguno'; }
@@ -146,5 +149,119 @@ export function reglasContenido(ctx: Contexto): Verificacion[] {
         'En la metodología liste cinco revistas del área (Latindex 2.0, Scopus o WoS) donde podría publicar el artículo, una por línea, indicando el indexador.', { ubicacion: ubicacion(ctx, sec.titulo.parrafo) })] : [], { detalle: `${n} detectadas (heurística)` }));
     }
   }
+  if (pf.tipo === 'informe_final' && c.objetivos) res.push(...compararConAnteproyecto(ctx));
+  res.push(...textosDePlantilla(ctx));
+  return res;
+}
+
+// ---------- Textos de la plantilla sin completar (Anexos 8, 9 y 10) ----------
+
+const RE_PLANTILLA: [RegExp, string][] = [
+  [/apellidos\s+y\s+nombres/i, 'Apellidos y nombres'],
+  [/(?:m[aá]ximo|mayor)\s+grado\s+acad[eé]mico/i, 'máximo grado académico'],
+  [/tema\s+del\s+trabajo\s+de\s+titulaci[oó]n\s*[”"»]/i, '“Tema del trabajo de titulación”'],
+  [/nombres?\s+completos?\s+del/i, 'nombres completos del…'],
+  [/\bx{4,}\b/i, 'xxxx'],
+  [/_{2,}\s*d[ií]as|mes\s+de\s*_{2,}|dos\s+mil\s*_{2,}/i, 'fecha con espacios en blanco (___)'],
+];
+
+const SECCIONES_PLANTILLA: { id: string; severidad: 'importante' | 'sugerencia'; como: string }[] = [
+  { id: 'certificacion_tutor', severidad: 'importante', como: 'Escriba los nombres completos y el grado académico del tutor, el tema y la fecha en lugar de los textos de ejemplo de la plantilla (Anexo 8).' },
+  { id: 'certificacion_tribunal', severidad: 'sugerencia', como: 'Cuando el HCD asigne el Tribunal, reemplace los textos de ejemplo de la plantilla (Anexo 9) por los nombres y el grado académico de cada miembro, el tema y la fecha.' },
+  { id: 'declaracion_autoria', severidad: 'importante', como: 'Escriba sus nombres completos, el tema y la fecha en lugar de los textos de ejemplo de la plantilla (Anexo 10).' },
+];
+
+/** Avisa de las certificaciones y declaraciones que conservan textos de ejemplo de la plantilla. */
+export function textosDePlantilla(ctx: Contexto): Verificacion[] {
+  const res: Verificacion[] = [];
+  const norma = ctx.perfil.normas.estructura;
+  for (const def of SECCIONES_PLANTILLA) {
+    const sp = ctx.perfil.secciones.find((x) => x.id === def.id);
+    const sec = principal(ctx, def.id);
+    if (!sp || !sec) continue;
+    const titulo = `«${sp.nombre}» sin textos de ejemplo de la plantilla`;
+    const encontrados = new Set<string>();
+    let primero: Parrafo | null = null;
+    for (const q of sec.contenido) {
+      const t = q.texto.replace(/\s+/g, ' ').trim();
+      if (!t || /^[_\s.]+$/.test(t)) continue; // línea de firma
+      for (const [re, nombre] of RE_PLANTILLA) if (re.test(t)) { encontrados.add(nombre); primero ??= q; }
+    }
+    const hs = encontrados.size && primero ? [hallazgo(`contenido.plantilla_${def.id}`, def.severidad,
+      `«${sp.nombre}» conserva textos de ejemplo de la plantilla: ${[...encontrados].map((x) => `«${x}»`).join(', ')}.`, norma, def.como,
+      { ubicacion: ubicacion(ctx, primero) })] : [];
+    res.push(verificacion(`contenido.plantilla_${def.id}`, CAT, titulo, norma, hs));
+  }
+  return res;
+}
+
+// ---------- Tema y objetivos iguales a los del anteproyecto aprobado (Anexo 5) ----------
+
+const normObj = (t: string): string => normalizar(t).replace(/^(?:\d+|[a-z])[.)]\s+/, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+function similitud(a: string, b: string): number {
+  const A = new Set(a.split(' ').filter(Boolean)); const B = new Set(b.split(' ').filter(Boolean));
+  if (!A.size || !B.size) return 0;
+  let n = 0; for (const x of A) if (B.has(x)) n++;
+  return n / (A.size + B.size - n);
+}
+
+export function compararConAnteproyecto(ctx: Contexto): Verificacion[] {
+  const pf = ctx.perfil;
+  const norma = pf.normas.contenido ?? pf.normas.estructura;
+  const tTema = 'Tema igual al del anteproyecto aprobado';
+  const tObj = 'Objetivos iguales a los del anteproyecto aprobado';
+  if (!ctx.anteproyecto) {
+    const detalle = 'Para comparar, cargue también el anteproyecto aprobado (opcional).';
+    return [verificacion('contenido.tema_anteproyecto', CAT, tTema, norma, [], { noEvaluable: true, detalle }),
+      verificacion('contenido.objetivos_anteproyecto', CAT, tObj, norma, [], { noEvaluable: true, detalle })];
+  }
+  const ctxA = construirContexto(ctx.anteproyecto, obtenerPerfil('anteproyecto', pf.modalidad), { anioActual: ctx.anioActual });
+  const res: Verificacion[] = [];
+  const como = 'El informe final debe presentar el tema y los objetivos tal como se aprobaron en el anteproyecto. Si el HCD aprobó un cambio, ignore este aviso y tenga a mano la resolución.';
+
+  // Tema
+  const ti = ctx.tituloPortada; const ta = ctxA.tituloPortada;
+  if (!ti || !ta) res.push(verificacion('contenido.tema_anteproyecto', CAT, tTema, norma, [], { noEvaluable: true, detalle: 'No se pudo identificar el título en una de las portadas.' }));
+  else res.push(verificacion('contenido.tema_anteproyecto', CAT, tTema, norma, normObj(ti) === normObj(ta) ? [] : [hallazgo('contenido.tema_anteproyecto', 'importante',
+    `El tema de la portada no coincide con el del anteproyecto: «${ta}».`, norma, como, { ubicacion: `Portada · «${primerasPalabras(ti, 8)}»` })]));
+
+  // Objetivos
+  const secI = principal(ctx, 'objetivos'); const secA = principal(ctxA, 'objetivos');
+  if (!secI || !secA) {
+    res.push(verificacion('contenido.objetivos_anteproyecto', CAT, tObj, norma, [], { noEvaluable: true,
+      detalle: !secA ? 'No se encontró la sección de objetivos en el anteproyecto.' : 'No se encontró la sección de objetivos en el informe.' }));
+    return res;
+  }
+  const oI = extraerObjetivos([secI.titulo.parrafo, ...secI.contenido]);
+  const oA = extraerObjetivos([secA.titulo.parrafo, ...secA.contenido]);
+  const hs: Hallazgo[] = [];
+  const comparar = (tipo: string, inf: { texto: string; p: Parrafo }[], ant: { texto: string; p: Parrafo }[]): void => {
+    const restantes = ant.map((x) => normObj(x.texto));
+    const libres = new Set(restantes.keys());
+    for (const it of inf) {
+      const n = normObj(it.texto);
+      const exacto = [...libres].find((i) => restantes[i] === n);
+      if (exacto !== undefined) { libres.delete(exacto); continue; }
+      let mejor = -1; let s = 0;
+      for (const i of libres) { const v = similitud(n, restantes[i]); if (v > s) { s = v; mejor = i; } }
+      if (mejor >= 0 && s >= 0.5) {
+        libres.delete(mejor);
+        hs.push(hallazgo('contenido.objetivos_anteproyecto', 'importante',
+          `El objetivo ${tipo} cambió respecto al anteproyecto. En el anteproyecto: «${ant[mejor].texto.trim()}».`, norma, como, { ubicacion: ubicacion(ctx, it.p) }));
+      } else hs.push(hallazgo('contenido.objetivos_anteproyecto', 'importante',
+        `El objetivo ${tipo} «${primerasPalabras(it.texto, 12)}» no está en el anteproyecto.`, norma, como, { ubicacion: ubicacion(ctx, it.p) }));
+    }
+    for (const i of libres) hs.push(hallazgo('contenido.objetivos_anteproyecto', 'importante',
+      `Falta en el informe el objetivo ${tipo} del anteproyecto: «${ant[i].texto.trim()}».`, norma, como, { ubicacion: ubicacion(ctx, secI.titulo.parrafo) }));
+  };
+  if (!oA.general.length && !oA.especificos.length) {
+    res.push(verificacion('contenido.objetivos_anteproyecto', CAT, tObj, norma, [], { noEvaluable: true, detalle: 'No se identificaron los objetivos del anteproyecto (use los rótulos «Objetivo general» y «Objetivos específicos»).' }));
+    return res;
+  }
+  comparar('general', oI.general, oA.general);
+  comparar('específico', oI.especificos, oA.especificos);
+  res.push(verificacion('contenido.objetivos_anteproyecto', CAT, tObj, norma, hs,
+    { detalle: `${oA.general.length + oA.especificos.length} objetivos en el anteproyecto` }));
   return res;
 }

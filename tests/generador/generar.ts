@@ -36,6 +36,7 @@ export const FIXTURES: Fixture[] = [
   { archivo: 'informe_conclusiones_sin_pagina_nueva.docx', opciones: { tipo: 'informe', conclusionesSinPaginaNueva: true } },
   { archivo: 'informe_resumen_largo.docx', opciones: { tipo: 'informe', resumenPalabras: 350 } },
   { archivo: 'informe_tabla_sin_titulo.docx', opciones: { tipo: 'informe', tablaSinTitulo: true } },
+  { archivo: 'informe_anexos_numerados.docx', opciones: { tipo: 'informe', anexosNumerados: true } },
 ];
 
 export async function generarTodos(dir: string): Promise<string[]> {

@@ -1,5 +1,5 @@
-import { TOLERANCIA_ESPACIADO_PT, TOLERANCIA_INTERLINEADO } from '../config';
-import { coincideSinonimo, RE_CAPTION, type Titulo } from '../lector/segmentar';
+import { MAX_EJEMPLOS, TOLERANCIA_ESPACIADO_PT, TOLERANCIA_INTERLINEADO } from '../config';
+import { coincideSinonimo, esTOC, RE_CAPTION, type Titulo } from '../lector/segmentar';
 import { clasificarMayusculas, normalizar } from '../lector/texto';
 import { todosLosSinonimos } from '../perfiles';
 import type { Parrafo } from '../lector/tipos';
@@ -129,9 +129,18 @@ function formatoCuerpo(ctx: Contexto): Verificacion[] {
     // Las notas de tabla o figura («Nota. …») y la explicación de una ecuación («donde: …») van sin sangría
     const conSangria = ps.filter((p) => !/^\s*(nota\.|donde\s*[:,]?)/i.test(p.texto));
     const rSan = evaluarPct(conSangria, (p) => conMargen(p.sangriaPrimeraLineaCm, objetivo, 0.1));
-    res.push(verificacion('formato.sangria', CAT, titulos.sangria, norma, hallazgoPct(ctx, 'formato.sangria', 'importante', rSan, u,
-      `tiene sangría de primera línea de ${fmtNum(objetivo)} cm`, resumenObservado(rSan.malos, (p) => `${fmtNum(p.sangriaPrimeraLineaCm, 2)} cm`), norma,
-      `Seleccione el texto del cuerpo > clic derecho > Párrafo > Sangría > Especial: "Primera línea" y en "En:" escriba ${fmtNum(objetivo)} cm.`)));
+    const comoSan = `Seleccione el texto del cuerpo > clic derecho > Párrafo > Sangría > Especial: "Primera línea" y en "En:" escriba ${fmtNum(objetivo)} cm.`;
+    const hsSan = hallazgoPct(ctx, 'formato.sangria', 'importante', rSan, u,
+      `tiene sangría de primera línea de ${fmtNum(objetivo)} cm`, resumenObservado(rSan.malos, (p) => `${fmtNum(p.sangriaPrimeraLineaCm, 2)} cm`), norma, comoSan);
+    // Si la mayoría cumple, igual se avisa de los párrafos sueltos que no tienen la sangría
+    if (!hsSan.length && rSan.malos.length) {
+      const ej = rSan.malos.map((p) => ubicacion(ctx, p));
+      hsSan.push(hallazgo('formato.sangria', 'sugerencia',
+        `${rSan.malos.length === 1 ? 'Un párrafo no tiene' : `${rSan.malos.length} párrafos no tienen`} la sangría de primera línea de ${fmtNum(objetivo)} cm (${resumenObservado(rSan.malos, (p) => `${fmtNum(p.sangriaPrimeraLineaCm, 2)} cm`)}).`,
+        norma, `Coloque el cursor en ese párrafo > clic derecho > Párrafo > Sangría > Especial: "Primera línea" y en "En:" escriba ${fmtNum(objetivo)} cm. También puede copiar el formato de un párrafo correcto con Copiar formato (brocha).`,
+        { ubicacion: ej[0], ejemplos: ej.slice(1, MAX_EJEMPLOS) }));
+    }
+    res.push(verificacion('formato.sangria', CAT, titulos.sangria, norma, hsSan));
   }
   return res;
 }
@@ -152,7 +161,9 @@ function formatoTitulos(ctx: Contexto): Verificacion[] {
   for (const t of principales) {
     const p = t.parrafo;
     const probs: string[] = [];
-    if (tp.alineacion === 'left' ? p.alineacion !== 'left' : p.alineacion !== 'center') probs.push(`alineación ${p.alineacion === 'both' ? 'justificada' : p.alineacion === 'center' ? 'centrada' : p.alineacion === 'right' ? 'derecha' : 'izquierda'}`);
+    // Un título de una línea justificado se ve alineado a la izquierda
+    const aLaIzquierda = p.alineacion === 'left' || (p.alineacion === 'both' && p.texto.trim().length <= 90);
+    if (tp.alineacion === 'left' ? !aLaIzquierda : p.alineacion !== 'center') probs.push(`alineación ${p.alineacion === 'both' ? 'justificada' : p.alineacion === 'center' ? 'centrada' : p.alineacion === 'right' ? 'derecha' : 'izquierda'}`);
     if (tp.negrita && proporcionRuns(p, (r) => r.negrita) < 0.9) probs.push('sin negrita');
     if (proporcionRuns(p, (r) => r.tamanoPt !== null && Math.abs(r.tamanoPt - tp.tamanoPt) < 0.01) < 0.9) {
       const tam = p.runs.find((r) => r.texto.trim())?.tamanoPt;
@@ -438,13 +449,102 @@ function tablasFiguras(ctx: Contexto): Verificacion[] {
   return res;
 }
 
+// ---------- Numeración correlativa de títulos (1., 1.1., 1.2., 2.…) ----------
+
+function numeracionTitulos(ctx: Contexto): Verificacion {
+  const norma = ctx.perfil.normas.formato;
+  const titulo = 'Títulos numerados en orden, sin saltos ni repeticiones';
+  const lista = ctx.est.titulos.filter((t) => !t.esEtiquetaCapitulo && t.parrafo.idx >= ctx.est.finPortada && !esTOC(t.parrafo));
+  const probs: string[] = []; const ub: string[] = [];
+  let prev: number[] | null = null; let n = 0;
+  for (const t of lista) {
+    const m = /^\s*(\d+(?:\.\s?\d+)*)\.?\s+\S/.exec(t.parrafo.texto);
+    if (!m) {
+      // Un título principal sin número («Capítulo II: Metodología») reinicia la secuencia
+      if (t.nivel <= 1 || ctx.principales.has(t)) prev = null;
+      continue;
+    }
+    const nums = m[1].replace(/\s/g, '').split('.').map((x) => parseInt(x, 10));
+    n++;
+    if (prev) {
+      const k = nums.length;
+      const p0: number[] = prev;
+      const esperado: number[] = k > p0.length ? [...p0, ...Array<number>(k - p0.length).fill(1)] : [...p0.slice(0, k - 1), p0[k - 1] + 1];
+      const ok = nums.every((x, i) => x === esperado[i]);
+      if (!ok && !(k === 1 && nums[0] > p0[0])) { // un capítulo puede saltar si sus títulos no se detectaron
+        const rep = nums.length === p0.length && nums.every((x, i) => x === p0[i]);
+        probs.push(`«${t.parrafo.texto.trim().slice(0, 40)}» ${rep ? 'repite el número anterior' : `va después de ${p0.join('.')} (se esperaba ${esperado.join('.')})`}`);
+        ub.push(ubicacion(ctx, t.parrafo));
+      }
+    }
+    prev = nums;
+  }
+  return verificacion('formato.numeracion_titulos', CAT, titulo, norma, probs.length ? [hallazgo('formato.numeracion_titulos', 'sugerencia',
+    `${probs.length} título(s) con numeración repetida o fuera de orden: ${probs.slice(0, 4).join('; ')}.`, norma,
+    'Revise la numeración de los títulos para que sea correlativa (1., 1.1., 1.2., 2.…). Si usa numeración automática (Inicio > Lista multinivel), Word la mantiene en orden.',
+    { ubicacion: ub[0], ejemplos: ub.slice(1, 5) })] : [], n ? {} : { noEvaluable: true, detalle: 'No hay títulos numerados.' });
+}
+
+// ---------- Anexos (Anexo 5: sin numeración de página; rotulados como tablas y figuras) ----------
+
+const RE_ANEXO = /^\s*anexo\s+(\d+)\s*([.:\-–—]?)\s*(.*)$/i;
+
+function anexos(ctx: Contexto): Verificacion[] {
+  const norma = ctx.perfil.normas.formato;
+  const sec = ctx.encontradas.get('anexos')?.[0];
+  const t1 = 'Anexos sin número de página';
+  const t2 = 'Anexos rotulados y numerados en orden (Anexo 1. Descripción)';
+  if (!sec) {
+    const detalle = 'No se encontró la sección de Anexos.';
+    return [verificacion('formato.anexos_paginacion', CAT, t1, norma, [], { noEvaluable: true, detalle }),
+      verificacion('formato.anexos_rotulos', CAT, t2, norma, [], { noEvaluable: true, detalle })];
+  }
+  const res: Verificacion[] = [];
+  const { secciones, parrafos } = ctx.doc;
+  const inicio = sec.titulo.parrafo.idx;
+
+  // Paginación: ninguna sección de Word que contenga páginas de los anexos debe mostrar el número
+  const iSec = seccionDe(ctx, inicio);
+  const conNumero = secciones.slice(iSec).some((s) => s.footers.default?.tieneCampoPagina || s.footers.first?.tieneCampoPagina || s.footers.even?.tieneCampoPagina);
+  res.push(verificacion('formato.anexos_paginacion', CAT, t1, norma, conNumero ? [hallazgo('formato.anexos_paginacion', 'importante',
+    'Las páginas de los Anexos llevan número de página; la sección de Anexos no debe numerarse.', norma,
+    'Inserte un salto de sección antes del título «Anexos» (Diseño > Saltos > Página siguiente). En el pie de página de los anexos desactive "Vincular al anterior" y borre el número de página.',
+    { ubicacion: ubicacion(ctx, sec.titulo.parrafo) })] : [], secciones.length ? {} : { noEvaluable: true }));
+
+  // Rótulos: «Anexo N. Descripción», numeración 1, 2, 3…
+  const rotulos = parrafos.filter((p) => p.idx > inicio && !esTOC(p) && RE_ANEXO.test(p.texto.trim()));
+  const hs: Hallazgo[] = [];
+  if (rotulos.length) {
+    const nums = rotulos.map((p) => parseInt(RE_ANEXO.exec(p.texto.trim())![1], 10));
+    const fueraDeOrden = rotulos.filter((_, i) => nums[i] !== i + 1);
+    if (fueraDeOrden.length) hs.push(hallazgo('formato.anexos_rotulos', 'importante',
+      `Los anexos no están numerados en orden 1, 2, 3…: se encontró ${nums.map((n) => `Anexo ${n}`).join(', ')}.`, norma,
+      'Numere los anexos con números arábigos correlativos en el orden en que aparecen (Anexo 1, Anexo 2…).',
+      { ubicacion: ubicacion(ctx, fueraDeOrden[0]) }));
+    const sinDesc = rotulos.filter((p) => { const m = RE_ANEXO.exec(p.texto.trim())!; return !m[2] || m[3].trim().length < 3; });
+    if (sinDesc.length) {
+      const ej = sinDesc.map((p) => ubicacion(ctx, p));
+      hs.push(hallazgo('formato.anexos_rotulos', 'sugerencia',
+        `${sinDesc.length === 1 ? 'Un anexo no tiene' : `${sinDesc.length} anexos no tienen`} el rótulo completo con número y descripción, como en las tablas y figuras («Anexo 1. Descripción»).`, norma,
+        'Escriba el rótulo de cada anexo con el formato «Anexo 1. Descripción del anexo».', { ubicacion: ej[0], ejemplos: ej.slice(1, MAX_EJEMPLOS) }));
+    }
+  } else if (parrafos.some((p) => p.idx > inicio && (p.texto.trim() || p.tieneImagen))) {
+    hs.push(hallazgo('formato.anexos_rotulos', 'sugerencia', 'No se encontraron rótulos «Anexo 1.», «Anexo 2.»… en la sección de Anexos.', norma,
+      'Identifique cada anexo como las tablas y figuras: «Anexo 1. Descripción del anexo».', { ubicacion: ubicacion(ctx, sec.titulo.parrafo) }));
+  }
+  res.push(verificacion('formato.anexos_rotulos', CAT, t2, norma, hs, rotulos.length ? { detalle: `${rotulos.length} anexos` } : {}));
+  return res;
+}
+
 export function reglasFormato(ctx: Contexto): Verificacion[] {
   const f = ctx.perfil.formato;
   if (!f) return [];
   const v: Verificacion[] = [formatoHoja(ctx), formatoMargenes(ctx), ...formatoCuerpo(ctx), ...formatoTitulos(ctx), ...formatoReferencias(ctx)];
+  v.push(numeracionTitulos(ctx));
   if (f.paginacion) v.push(...paginacion(ctx));
   if (f.seccionesEnPaginaNueva) v.push(seccionesNuevaPagina(ctx));
   if (f.tablasFiguras) v.push(...tablasFiguras(ctx));
+  if (f.paginacion && ctx.perfil.secciones.some((x) => x.id === 'anexos')) v.push(...anexos(ctx));
   return v;
 }
 
