@@ -1,6 +1,7 @@
 import { TOLERANCIA_ESPACIADO_PT, TOLERANCIA_INTERLINEADO } from '../config';
-import { RE_CAPTION, type Titulo } from '../lector/segmentar';
-import { clasificarMayusculas } from '../lector/texto';
+import { coincideSinonimo, RE_CAPTION, type Titulo } from '../lector/segmentar';
+import { clasificarMayusculas, normalizar } from '../lector/texto';
+import { todosLosSinonimos } from '../perfiles';
 import type { Parrafo } from '../lector/tipos';
 import { ubicacion, parrafosCuerpo, type Contexto } from './contexto';
 import type { Hallazgo, Verificacion } from './tipos';
@@ -125,7 +126,9 @@ function formatoCuerpo(ctx: Contexto): Verificacion[] {
 
   if (f.sangriaPrimeraLineaCm !== null) {
     const objetivo = f.sangriaPrimeraLineaCm;
-    const rSan = evaluarPct(ps, (p) => conMargen(p.sangriaPrimeraLineaCm, objetivo, 0.1));
+    // Las notas de tabla o figura («Nota. …») y la explicación de una ecuación («donde: …») van sin sangría
+    const conSangria = ps.filter((p) => !/^\s*(nota\.|donde\s*[:,]?)/i.test(p.texto));
+    const rSan = evaluarPct(conSangria, (p) => conMargen(p.sangriaPrimeraLineaCm, objetivo, 0.1));
     res.push(verificacion('formato.sangria', CAT, titulos.sangria, norma, hallazgoPct(ctx, 'formato.sangria', 'importante', rSan, u,
       `tiene sangría de primera línea de ${fmtNum(objetivo)} cm`, resumenObservado(rSan.malos, (p) => `${fmtNum(p.sangriaPrimeraLineaCm, 2)} cm`), norma,
       `Seleccione el texto del cuerpo > clic derecho > Párrafo > Sangría > Especial: "Primera línea" y en "En:" escriba ${fmtNum(objetivo)} cm.`)));
@@ -168,11 +171,14 @@ function formatoTitulos(ctx: Contexto): Verificacion[] {
   if (f.subtitulos) {
     const st = f.subtitulos;
     const subs = ctx.est.titulos.filter((t) => !ctx.principales.has(t) && !t.esEtiquetaCapitulo && t.nivel >= 2 && t.nivel <= st.maxNiveles
-      && t.parrafo.idx >= ctx.est.finPortada);
+      && t.parrafo.idx >= ctx.est.finPortada
+      && !/^anexo\s+\d+/i.test(t.limpio)); // los anexos se rotulan como tablas y figuras, no como subtítulos
     const pr: string[] = []; const ub: string[] = [];
     for (const t of subs) {
       const p = t.parrafo; const probs: string[] = [];
-      if (p.alineacion !== 'left') probs.push('no está alineado a la izquierda');
+      // Justificado en un título de una línea se ve igual que alineado a la izquierda
+      const izquierda = p.alineacion === 'left' || (p.alineacion === 'both' && p.texto.trim().length <= 90);
+      if (!izquierda) probs.push('no está alineado a la izquierda');
       if (proporcionRuns(p, (r) => r.negrita) < 0.9) probs.push('sin negrita');
       if (proporcionRuns(p, (r) => r.tamanoPt !== null && Math.abs(r.tamanoPt - st.tamanoPt) < 0.01) < 0.9) probs.push(`tamaño distinto de ${st.tamanoPt} pt`);
       if (probs.length) { pr.push(`${descTitulo(t)}: ${probs.join(', ')}`); ub.push(ubicacion(ctx, p)); }
@@ -194,7 +200,10 @@ function formatoTitulos(ctx: Contexto): Verificacion[] {
   if (tp.oracion) {
     const todos = ctx.est.titulos.filter((t) => !t.esEtiquetaCapitulo && t.parrafo.idx >= ctx.est.finPortada && t.nivel <= 3);
     const hsM: Hallazgo[] = [];
-    const caps = todos.filter((t) => clasificarMayusculas(t.limpio, proporcionRuns(t.parrafo, (r) => r.mayusculas) >= 0.9) === 'mayusculas');
+    // Una sola palabra en mayúsculas suele ser una sigla («TULSMA»); solo se marca si es el nombre de una sección («RESUMEN»)
+    const sinonimos = todosLosSinonimos();
+    const caps = todos.filter((t) => clasificarMayusculas(t.limpio, proporcionRuns(t.parrafo, (r) => r.mayusculas) >= 0.9) === 'mayusculas'
+      && (t.limpio.trim().split(/\s+/).length > 1 || coincideSinonimo(normalizar(t.limpio), sinonimos)));
     const tit = todos.filter((t) => !caps.includes(t) && clasificarMayusculas(t.limpio) === 'titulo');
     if (caps.length) hsM.push(hallazgo('formato.titulos_mayusculas', 'importante',
       `${caps.length} título(s) están en MAYÚSCULAS: ${caps.slice(0, 4).map(descTitulo).join(', ')}. Debe escribirse en mayúscula solo la primera letra.`, norma,
@@ -309,6 +318,8 @@ function paginacion(ctx: Contexto): Verificacion[] {
 function inicioNuevaPagina(ctx: Contexto, p: Parrafo): boolean {
   const { parrafos, secciones } = ctx.doc;
   if (p.saltoPaginaAntes) return true;
+  // Word registró al guardar que el título quedó al inicio de una página (p. ej. empujado con párrafos vacíos)
+  if (p.paginaRenderizadaAlInicio) return true;
   let i = p.idx - 1;
   if (i < 0) return true;
   // sección nueva (tipo != continuous) que empieza en este párrafo
