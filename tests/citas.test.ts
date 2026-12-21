@@ -20,9 +20,21 @@ describe('casos de un anteproyecto real', () => {
     expect(citaCoincide(extraerCitas('(IPCC, 2019)')[0], e)).toBe(true);
     expect(citaCoincide(extraerCitas('según el IPCC (2019)')[0], e)).toBe(true);
   });
-  it('sigla no declarada en la entrada sigue sin emparejar', () => {
+  it('sigla que coincide con las iniciales del autor corporativo', () => {
     const e = analizarEntrada('Gobierno Autónomo Descentralizado de Portoviejo. (2021). Plan Portoviejo 2035.');
-    expect(citaCoincide(extraerCitas('(GAD Portoviejo, 2021)')[0], e)).toBe(false);
+    expect(citaCoincide(extraerCitas('(GAD Portoviejo, 2021)')[0], e)).toBe(true);
+  });
+  it('FAO citada en español o por sigla y referenciada en inglés', () => {
+    const e06 = analizarEntrada('Food and Agriculture Organization of the United Nations. (2006). Guidelines for soil description (4.ª ed.). FAO. https://www.fao.org/3/a0541e/a0541e.pdf');
+    const e17 = analizarEntrada('Food and Agriculture Organization of the United Nations. (2017). Voluntary guidelines for sustainable soil management. FAO.');
+    expect(citaCoincide(extraerCitas('(FAO, 2006)')[0], e06)).toBe(true);
+    expect(citaCoincide(extraerCitas('(Organización de las Naciones Unidas para la Alimentación y la Agricultura [FAO], 2017)')[0], e17)).toBe(true);
+    expect(citaCoincide(extraerCitas('según la FAO (2017)')[0], e17)).toBe(true);
+    expect(citaCoincide(extraerCitas('(FAO, 2006)')[0], e17)).toBe(false); // el año sigue contando
+  });
+  it('una persona no empareja por iniciales', () => {
+    const e = analizarEntrada('Fernández-Paz, J., Cortés, A. J., & Mejía, M. S. (2021). Rootstock. Frontiers, 12.');
+    expect(citaCoincide(extraerCitas('(FCM, 2021)')[0], e)).toBe(false);
   });
 });
 

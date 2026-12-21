@@ -25,8 +25,14 @@ const RE_ETIQ_CAP = /^\s*cap[ií]tulo\s+([ivxlc]+|\d+)\s*[.:\-–—]?\s*$/i;
 const RE_PREF_CAP = /^\s*cap[ií]tulo\s+([ivxlc]+|\d+)\s*[.:\-–—]\s*/i;
 const RE_NUM = /^\s*(\d+(?:\.\d+)*)\.?\s+(?=\S)/;
 
+/** «TOC Heading» / «Encabezado de TDC» / «TtuloTDC»: estilo del título de un índice. */
+function esEstiloEncabezadoTDC(estiloNorm: string): boolean {
+  return /^(toc heading|tdc heading|encabezado de (tdc|toc)|t[ií]?tulo ?tdc|ttulotdc)$/.test(estiloNorm);
+}
+
 export function esTOC(p: Parrafo): boolean {
   const e = normalizar(p.estiloNombre ?? '');
+  if (esEstiloEncabezadoTDC(e)) return false; // el título del índice no es una entrada del índice
   if (/^(toc|tdc|contenido\b|indice\b|table of (figures|contents)|tabla de ilustraciones)/.test(e) || /^(toc|tdc)\s*\d/.test(e)) return true;
   if (p.campos.some((c) => c === 'PAGEREF' || c === 'TOC')) return true;
   if (/\.{4,}\s*\d+\s*$/.test(p.texto) || /\t\s*[\divxlc]+\s*$/i.test(p.texto)) return true;
@@ -70,14 +76,17 @@ function profundidadAuto(p: Parrafo): number | null {
   return n > 0 ? Math.max(n, 1) : null;
 }
 
-function detectarTitulo(p: Parrafo): Titulo | null {
+function detectarTitulo(p: Parrafo, sinonimosConocidos: string[] = []): Titulo | null {
   if (p.enTabla) return null;
   const texto = p.texto.replace(/\s+/g, ' ').trim();
   if (!texto || texto.length > 160) return null;
   if (esTOC(p) || RE_CAPTION.test(texto)) return null;
   const est = normalizar(p.estiloNombre ?? '');
-  if (/^(title|titulo|subtitle|subtitulo|caption|leyenda)$/.test(est)) return null;
   const { limpio, profundidad, etiqueta } = limpiarTitulo(texto);
+  // Un párrafo corto cuyo texto es el nombre de una sección conocida («Índice de figuras») se
+  // acepta como título aunque use el estilo «Título», «TOC Heading» u otro no reconocido.
+  const esNombreDeSeccion = contarPalabras(texto) <= 8 && coincideSinonimo(normalizar(limpio), sinonimosConocidos);
+  if (/^(title|titulo|subtitle|subtitulo|caption|leyenda)$/.test(est) && !esNombreDeSeccion) return null;
 
   let origen: Titulo['origen'] | null = null;
   const porEstilo = nivelPorEstilo(p);
@@ -89,6 +98,7 @@ function detectarTitulo(p: Parrafo): Titulo | null {
     const tam = Math.max(0, ...conTexto.map((r) => r.tamanoPt ?? 0));
     if (todasNegrita && tam >= 12 && contarPalabras(texto) <= 15 && !(p.numerado && p.numerado.formato === 'bullet')
       && (!/[.;,]$/.test(texto) || RE_NUM.test(texto) || etiqueta)) origen = 'negrita';
+    else if (esNombreDeSeccion && (esEstiloEncabezadoTDC(est) || /^(title|titulo|subtitle|subtitulo)$/.test(est))) origen = 'estilo';
   }
   if (!origen) return null;
 
@@ -111,7 +121,7 @@ function detectarTitulo(p: Parrafo): Titulo | null {
 export function segmentar(doc: Documento, sinonimosConocidos: string[]): Estructura {
   const titulos: Titulo[] = [];
   for (const p of doc.parrafos) {
-    const t = detectarTitulo(p);
+    const t = detectarTitulo(p, sinonimosConocidos);
     if (t) titulos.push(t);
   }
   let finPortada = -1;
