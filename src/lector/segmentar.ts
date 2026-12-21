@@ -23,7 +23,7 @@ export interface Estructura {
 export const RE_CAPTION = /^\s*(tabla|figura|ilustraci[oó]n|gr[aá]fico|gr[aá]fica|cuadro)\s+(\d+)/i;
 const RE_ETIQ_CAP = /^\s*cap[ií]tulo\s+([ivxlc]+|\d+)\s*[.:\-–—]?\s*$/i;
 const RE_PREF_CAP = /^\s*cap[ií]tulo\s+([ivxlc]+|\d+)\s*[.:\-–—]\s*/i;
-const RE_NUM = /^\s*(\d+(?:\.\d+)*)\.?\s+(?=\S)/;
+const RE_NUM = /^\s*(\d+(?:\.\s?\d+)*)\.?\s+(?=\S)/; // tolera un espacio de más: «3. 5.»
 
 /** «TOC Heading» / «Encabezado de TDC» / «TtuloTDC»: estilo del título de un índice. */
 function esEstiloEncabezadoTDC(estiloNorm: string): boolean {
@@ -61,7 +61,7 @@ export function limpiarTitulo(texto: string): { limpio: string; profundidad: num
   t = t.replace(RE_PREF_CAP, '');
   const m = RE_NUM.exec(t);
   let prof: number | null = null;
-  if (m) { prof = m[1].split('.').length; t = t.slice(m[0].length); }
+  if (m) { prof = m[1].replace(/\s/g, '').split('.').length; t = t.slice(m[0].length); }
   return { limpio: t.trim(), profundidad: prof, etiqueta: false };
 }
 

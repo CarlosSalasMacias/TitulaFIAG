@@ -27,6 +27,7 @@ export interface Opciones {
   conclusionesSinPaginaNueva: boolean;
   resumenPalabras: number;
   tablaSinTitulo: boolean;
+  anexosNumerados: boolean;
 }
 
 export const BASE: Opciones = {
@@ -35,7 +36,7 @@ export const BASE: Opciones = {
   omitir: [], refsViejas: false,
   objetivoGeneral: 'Evaluar el efecto de la fertilización orgánica sobre el rendimiento del maíz en la zona centro de Manabí.',
   citaHuerfana: false, sinRevistas: false, titulosMayusculas: false,
-  sinPaginacion: false, conclusionesSinPaginaNueva: false, resumenPalabras: 180, tablaSinTitulo: false,
+  sinPaginacion: false, conclusionesSinPaginaNueva: false, resumenPalabras: 180, tablaSinTitulo: false, anexosNumerados: false,
 };
 
 const A4 = { width: 11906, height: 16838 };
@@ -88,7 +89,7 @@ export async function construirDocx(parcial: Partial<Opciones> = {}): Promise<Bu
   const omit = (id: string): boolean => o.omitir.includes(id);
 
   // ---- referencias ----
-  const entradas: Paragraph[] = refs.map((r) => new Paragraph({
+  const entradas: Paragraph[] = [...refs].sort((a, b) => a.autor1.localeCompare(b.autor1, 'es')).map((r) => new Paragraph({
     spacing: { line: 240, after: 0 }, indent: { left: 720, hanging: 720 },
     children: [new TextRun(r.texto.normal), new TextRun({ text: r.texto.revista, italics: true }), new TextRun(r.texto.resto)],
   }));
@@ -188,7 +189,8 @@ export async function construirDocx(parcial: Partial<Opciones> = {}): Promise<Bu
     sec2.push(h1('Conclusiones', !o.conclusionesSinPaginaNueva)); sec2.push(...cuerpos(1200, []));
     sec2.push(h1('Recomendaciones', true)); sec2.push(...cuerpos(800, []));
     sec2.push(h1('Referencias bibliográficas', true)); sec2.push(...entradas);
-    sec2.push(h1('Anexos', true)); sec2.push(cuerpo('Anexo 1. Registro fotográfico del ensayo en campo.'));
+    // Los anexos van en su propia sección de Word, sin número de página (Anexo 5)
+    const sec3 = [h1('Anexos'), cuerpo('Anexo 1. Registro fotográfico del ensayo en campo.')];
 
     const romano = { start: 1, formatType: NumberFormat.LOWER_ROMAN };
     seccs.push({
@@ -200,6 +202,11 @@ export async function construirDocx(parcial: Partial<Opciones> = {}): Promise<Bu
       properties: { page: { size: A4, margin: margen, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } },
       footers: o.sinPaginacion ? undefined : { default: pie() },
       children: sec2,
+    });
+    seccs.push({
+      properties: { page: { size: A4, margin: margen } },
+      footers: o.sinPaginacion ? undefined : { default: o.anexosNumerados ? pie() : pieVacio() },
+      children: sec3,
     });
     hijos = [];
   }

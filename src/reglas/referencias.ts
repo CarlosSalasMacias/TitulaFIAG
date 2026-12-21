@@ -84,6 +84,37 @@ export function reglasReferencias(ctx: Contexto): Verificacion[] {
     res.push(apa('refs.apa_doi', 'APA: DOI en formato https://doi.org/', 'sugerencia',
       entradas.filter((x) => /doi/i.test(x.e.texto) && !/https:\/\/doi\.org\/10\./i.test(x.e.texto)),
       'mencionan un DOI que no está en el formato https://doi.org/10.xxxx.', 'Escriba el DOI como enlace: https://doi.org/10.xxxx/xxxxx (sin "doi:" ni "dx.doi.org").'));
+    res.push(apa('refs.apa_etal', 'APA: autores completos en la lista (sin «et al.»)', 'importante',
+      entradas.filter((x) => /\bet\.?\s+al\b/i.test(x.e.autoresNorm)),
+      'usan «et al.» en la lista. En la lista de referencias se escriben todos los autores (hasta 20); «et al.» solo se usa en las citas del texto.',
+      'Reemplace «et al.» por los apellidos e iniciales de todos los autores, tal como aparecen en la publicación.'));
+
+    // Referencias repetidas
+    const clave = (t: string): string => sinTildes(t).toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^a-z0-9]/g, '').slice(0, 120);
+    const vistas = new Map<string, Parrafo>();
+    const repetidas: { p: Parrafo; original: Parrafo }[] = [];
+    for (const x of entradas) {
+      const k = clave(x.e.texto);
+      if (k.length < 15) continue;
+      const prev = vistas.get(k);
+      if (prev) repetidas.push({ p: x.p, original: prev }); else vistas.set(k, x.p);
+    }
+    res.push(verificacion('refs.repetidas', CAT, 'Sin referencias repetidas en la lista', norma, repetidas.length ? [hallazgo('refs.repetidas', 'importante',
+      `${repetidas.length} referencia(s) aparecen repetidas en la lista (p. ej. «${repetidas[0].p.texto.trim().slice(0, 50)}…»).`, norma,
+      'Elimine las referencias duplicadas: cada fuente se incluye una sola vez en la lista.',
+      { ubicacion: ubicacion(ctx, repetidas[0].p), ejemplos: repetidas.slice(1, MAX_EJEMPLOS).map((x) => ubicacion(ctx, x.p)) })] : []));
+
+    // Orden alfabético por el apellido del primer autor
+    const apellido = (e: EntradaRef): string => sinTildes(e.autoresNorm.split(',')[0]).toLowerCase().replace(/[^a-z ]/g, '').trim();
+    const fuera: Parrafo[] = [];
+    for (let i = 1; i < entradas.length; i++) {
+      const a = apellido(entradas[i - 1].e); const b = apellido(entradas[i].e);
+      if (a && b && a.localeCompare(b, 'es') > 0) fuera.push(entradas[i].p);
+    }
+    res.push(verificacion('refs.orden', CAT, 'Lista en orden alfabético por apellido del primer autor', norma, fuera.length ? [hallazgo('refs.orden', 'sugerencia',
+      `${fuera.length === 1 ? 'Una referencia no está' : `${fuera.length} referencias no están`} en orden alfabético (p. ej. «${fuera[0].texto.trim().slice(0, 50)}…»).`, norma,
+      'Ordene la lista alfabéticamente por el apellido del primer autor (seleccione la lista > Inicio > Ordenar > Párrafos, texto, ascendente).',
+      { ubicacion: ubicacion(ctx, fuera[0]), ejemplos: fuera.slice(1, MAX_EJEMPLOS).map((p) => ubicacion(ctx, p)) })] : []));
   }
 
   // Citas en el texto
@@ -126,6 +157,5 @@ export function reglasReferencias(ctx: Contexto): Verificacion[] {
         'Incorpore en esta sección investigaciones publicadas en los últimos cinco años.', { ubicacion: ubicacion(ctx, enc.titulo.parrafo) })] : [], { detalle: `${rec} citas recientes` }));
     }
   }
-  void sinTildes;
   return res;
 }

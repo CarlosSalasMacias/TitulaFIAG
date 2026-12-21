@@ -9,6 +9,8 @@ export interface Cita {
   original: string;
   /** sigla del autor corporativo en la cita: «[FAO]» o una cita que empieza por sigla («FAO, 2006») */
   sigla?: string;
+  /** otros autores de una cita narrativa con lista («En Ecuador, Pérez y López (2020)»): se usan si el primero no coincide */
+  otros?: string[];
 }
 
 export interface EntradaRef {
@@ -24,7 +26,7 @@ export interface EntradaRef {
 const ANIO = String.raw`((?:19|20)\d\d)([a-z])?|s\.\s?f\.|n\.\s?d\.|en prensa`;
 const RE_PARTE = new RegExp(String.raw`^((?:(?:de|del|van|von|da|di|du|le|la)\s+)?[A-ZÁÉÍÓÚÑ].*?),?\s*(?:${ANIO})(?![\p{L}\d])`, 'u');
 const RE_NARRATIVA = new RegExp(
-  String.raw`((?:[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)?(?:\s+(?:(?:y|e|&|de|del|la|las|los|van|von|der)\s+)+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*|\s+et al\.?)*)\s*\((?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|en prensa)(?:[,;][^)]*)?\)`,
+  String.raw`((?:[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)?(?:\s+(?:(?:y|e|&|de|del|la|las|los|van|von|der)\s+)+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*|\s+et al\.?|(?:,\s+[A-ZÁÉÍÓÚÑ][\p{L}'’\-]*)+(?=\s+(?:y|e|&)\s+[A-ZÁÉÍÓÚÑ]))*)\s*\((?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|en prensa)(?:[,;][^)]*)?\)`,
   'gu',
 );
 const RE_ANIO_SUELTO = new RegExp(String.raw`(?:(?:19|20)\d\d[a-z]?|s\.\s?f\.|n\.\s?d\.|en prensa)`);
@@ -88,7 +90,8 @@ export function extraerCitas(texto: string): Cita[] {
     const { anio, sufijo } = partirAnio(anioTxt);
     // Palabras capitalizadas al inicio de oración que no son apellidos ("Según Pérez (2020)")
     const bloque = n[1].replace(/^(?:Seg[uú]n|En|Como|Para|Por|Con|Los|Las|El|La|Así|Además|Asimismo|Luego|Finalmente|Tambi[eé]n)\s+(?=[A-ZÁÉÍÓÚÑ])/u, '');
-    citas.push({ clave: primerAutor(bloque), anio, sufijo, original: n[0], sigla: siglaDe(bloque) });
+    const lista = bloque.includes(',') ? bloque.split(/,\s*|\s+(?:y|e|&)\s+/).slice(1).map((x) => normalizar(x.trim())).filter((x) => x.length >= 2) : [];
+    citas.push({ clave: primerAutor(bloque), anio, sufijo, original: n[0], sigla: siglaDe(bloque), ...(lista.length ? { otros: lista } : {}) });
   }
   return citas;
 }
@@ -117,6 +120,12 @@ export function analizarEntrada(texto: string): EntradaRef {
 
 /** ¿La cita corresponde a la entrada? (primer autor como prefijo de los autores + mismo año) */
 export function citaCoincide(c: Cita, e: EntradaRef): boolean {
+  if (c.otros?.length && citaCoincideClave(c, e)) return true;
+  if (c.otros?.length) return c.otros.some((o) => citaCoincideClave({ ...c, clave: o, otros: undefined, sigla: undefined }, e));
+  return citaCoincideClave(c, e);
+}
+
+function citaCoincideClave(c: Cita, e: EntradaRef): boolean {
   if (!e.anio || c.anio !== e.anio) return false;
   if (c.sufijo && e.sufijo && c.sufijo !== e.sufijo) return false;
   // Guiones y espacios equivalen: "García Soria" ≈ "García-Soria"

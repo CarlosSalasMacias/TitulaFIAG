@@ -13,6 +13,8 @@ export interface SeccionEncontrada {
 export interface OpcionesRevision {
   /** Año actual (inyectable para pruebas reproducibles) */
   anioActual?: number;
+  /** Anteproyecto aprobado (opcional) para comparar tema y objetivos del informe final */
+  anteproyecto?: Documento | null;
 }
 
 export interface Contexto {
@@ -33,6 +35,7 @@ export interface Contexto {
   tituloPortada: string | null;
   hayTablas: boolean;
   hayFiguras: boolean;
+  anteproyecto: Documento | null;
 }
 
 export function principal(ctx: Contexto, id: string): SeccionEncontrada | null {
@@ -161,6 +164,7 @@ export function construirContexto(doc: Documento, perfil: Perfil, opciones: Opci
   return {
     doc, est, perfil, anioActual: opciones.anioActual ?? new Date().getFullYear(), cpp, encontradas, principales,
     inicioCuerpo, finCuerpo, refs, idxTitulos, tituloPortada: extraerTituloPortada(doc, est.finPortada), hayTablas, hayFiguras,
+    anteproyecto: opciones.anteproyecto ?? null,
   };
 }
 

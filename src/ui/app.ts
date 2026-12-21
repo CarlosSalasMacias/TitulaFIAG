@@ -14,6 +14,7 @@ const NOMBRE_MOD = { proyecto: 'Proyecto de Investigación', articulo: 'Artícul
 export function iniciarApp(raiz: HTMLElement): void {
   let doc: Documento | null = null;
   let nombre = '';
+  let anteproyecto: Documento | null = null;
 
   const estado = h('p', { class: 'estado', role: 'status', 'aria-live': 'polite' });
   const zonaDeteccion = h('section', { class: 'tarjeta no-print', hidden: true, 'aria-labelledby': 'tit-det' });
@@ -44,6 +45,7 @@ export function iniciarApp(raiz: HTMLElement): void {
     try {
       doc = await leerDocx(await file.arrayBuffer(), file.name);
       nombre = file.name;
+      anteproyecto = null;
     } catch (e) {
       doc = null;
       mostrarError(`No se pudo leer el archivo: ${(e as Error).message}. Verifique que no esté dañado ni protegido con contraseña.`);
@@ -64,6 +66,24 @@ export function iniciarApp(raiz: HTMLElement): void {
     selMod.value = c.modalidad ?? '';
     const boton = h('button', { type: 'button', class: 'primario' }, 'Revisar documento');
     const aviso = h('p', { class: 'aviso', hidden: true });
+    // Anteproyecto aprobado (opcional): solo para el informe final, para comparar tema y objetivos
+    const inputAnt = h('input', { type: 'file', id: 'archivo-ant', accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    const estadoAnt = h('span', { class: 'nota', role: 'status', 'aria-live': 'polite' });
+    const zonaAnt = h('div', { class: 'campo-ant' },
+      h('label', { for: 'archivo-ant' }, 'Anteproyecto aprobado (opcional, .docx): para comprobar que el tema y los objetivos sean los mismos'),
+      inputAnt, estadoAnt);
+    const actualizarAnt = (): void => { zonaAnt.hidden = selTipo.value !== 'informe_final'; };
+    selTipo.addEventListener('change', actualizarAnt);
+    actualizarAnt();
+    inputAnt.addEventListener('change', () => {
+      const f = inputAnt.files?.[0];
+      anteproyecto = null;
+      if (!f) { estadoAnt.textContent = ''; return; }
+      if (!/\.docx$/i.test(f.name)) { estadoAnt.textContent = 'El anteproyecto debe ser un archivo .docx.'; return; }
+      estadoAnt.textContent = 'Leyendo el anteproyecto…';
+      void f.arrayBuffer().then((b) => leerDocx(b, f.name)).then((d) => { anteproyecto = d; estadoAnt.textContent = `Anteproyecto cargado: ${f.name}`; })
+        .catch((e: Error) => { estadoAnt.textContent = `No se pudo leer el anteproyecto: ${e.message}`; });
+    });
     const confianzaBaja = c.confianzaTipo === 'baja' || c.confianzaModalidad === 'baja' || !c.tipo || !c.modalidad;
 
     boton.addEventListener('click', () => {
@@ -72,7 +92,7 @@ export function iniciarApp(raiz: HTMLElement): void {
       }
       aviso.hidden = true;
       const perfil = obtenerPerfil(selTipo.value as 'anteproyecto' | 'informe_final', selMod.value as 'proyecto' | 'articulo');
-      const res = revisar(doc, perfil);
+      const res = revisar(doc, perfil, { anteproyecto: selTipo.value === 'informe_final' ? anteproyecto : null });
       zonaInforme.replaceChildren(
         h('div', { class: 'acciones no-print' },
           h('button', { type: 'button', class: 'primario', onclick: () => { const t = document.title; document.title = `Informe TitulaFIAG - ${nombre.replace(/\.docx$/i, '')}`; window.print(); document.title = t; } }, 'Descargar informe en PDF'),
@@ -90,7 +110,7 @@ export function iniciarApp(raiz: HTMLElement): void {
       h('div', { class: 'campos' },
         h('label', { for: 'sel-tipo' }, 'Tipo de documento'), selTipo,
         h('label', { for: 'sel-mod' }, 'Modalidad'), selMod),
-      aviso, boton);
+      zonaAnt, aviso, boton);
     zonaDeteccion.hidden = false;
     zonaDeteccion.scrollIntoView({ behavior: 'smooth' });
   }
