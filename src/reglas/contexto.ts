@@ -46,7 +46,7 @@ export function seccionDeParrafo(ctx: Contexto, idx: number): string {
   let nombre = '';
   for (const t of ctx.est.titulos) {
     if (t.parrafo.idx > idx) break;
-    if (t.nivel <= 1 && !t.esEtiquetaCapitulo) nombre = t.limpio;
+    if (ctx.principales.has(t) && !t.esEtiquetaCapitulo) nombre = t.limpio;
   }
   return nombre;
 }
