@@ -99,6 +99,9 @@ export function construirContexto(doc: Documento, perfil: Perfil, opciones: Opci
       if (usados.has(t) || (soloNivel1 && t.nivel > 1)) continue;
       if (coincideSinonimo(normalizar(t.limpio), sin)) {
         const lista = encontradas.get(def.id) ?? [];
+        // «Objetivos» seguido de «Objetivo general»: el segundo es un rótulo dentro de la misma sección, no otra sección
+        const anterior = candidatos[candidatos.indexOf(t) - 1];
+        if (anterior && lista.some((x) => x.titulo === anterior)) continue;
         lista.push({ def, titulo: t, contenido: contenidoDe(doc, est, t) });
         encontradas.set(def.id, lista);
         usados.add(t);
