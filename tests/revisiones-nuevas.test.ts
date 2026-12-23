@@ -161,3 +161,18 @@ describe('casos de una tesis de café (versión abreviada)', () => {
     expect(r.hallazgos.find((x) => x.id === 'formato.titulo_partido')?.mensaje).toContain('«Certificación del Tribuna» + «l de defensa»');
   });
 });
+
+describe('anteproyecto con rótulos de objetivos en negrita', () => {
+  it('«Objetivos» seguido de «Objetivo general» (todos en negrita, 14 pt): se identifican los objetivos y no es un título partido', async () => {
+    const t14 = '<w:b/><w:sz w:val="28"/>';
+    const cuerpo = PORTADA_ANT + p('Justificación', '', t14) + p(PROSA)
+      + p('Objetivos', '', t14) + p('Objetivo general', '', t14) + p('Analizar la abundancia de microplásticos en sedimentos de la playa de Crucita.')
+      + p('Objetivos específicos', '', t14) + p('Determinar la abundancia de microplásticos en los sedimentos.') + p('Caracterizar morfológicamente los microplásticos.')
+      + p('Marco teórico', '', t14) + p(PROSA);
+    const r = revisar(await leer(cuerpo), anteproyecto, { anioActual: 2026 });
+    const ids = r.hallazgos.map((x) => x.id);
+    expect(ids).not.toContain('contenido.objetivos');
+    expect(ids).not.toContain('formato.titulo_partido');
+    expect(r.verificaciones.find((v) => v.id === 'contenido.objetivos')?.ok).toBe(true);
+  });
+});
